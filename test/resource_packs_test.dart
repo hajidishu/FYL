@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:free_your_launcher/core/community_catalog.dart';
 import 'package:free_your_launcher/core/community_models.dart';
 import 'package:free_your_launcher/core/content_installer.dart';
+import 'package:free_your_launcher/core/local_resources.dart';
 import 'package:free_your_launcher/core/models.dart';
 import 'package:free_your_launcher/core/network.dart';
 import 'package:free_your_launcher/core/resource_packs.dart';
@@ -198,6 +199,62 @@ void main() {
     expect(
       (await dataPackWorlds(target)).map((world) => p.basename(world.path)),
       ['My World'],
+    );
+  });
+  test('local data pack edits affect only the selected world', () async {
+    Future<String> createWorld(String name) async {
+      final world = p.join(target.gameDirectory, 'saves', name);
+      final marker = File(p.join(world, 'level.dat'));
+      await marker.parent.create(recursive: true);
+      await marker.writeAsString('world');
+      return world;
+    }
+
+    const kind = ContentKind.datapack;
+    final first = await createWorld('First');
+    final second = await createWorld('Second');
+    final source = await File(
+      p.join(temporary.path, 'local.zip'),
+    ).writeAsBytes(bytes);
+    final firstPacks = await localResourceDirectory(target, kind, world: first);
+    final secondPacks = await localResourceDirectory(
+      target,
+      kind,
+      world: second,
+    );
+    final unpacked = File(p.join(firstPacks, 'Unpacked', 'pack.mcmeta'));
+    await unpacked.parent.create(recursive: true);
+    await unpacked.writeAsString('{"pack":{"description":"Local folder"}}');
+
+    await importLocalResources(target, kind, [source.path], world: first);
+    await importLocalResources(target, kind, [source.path], world: second);
+    final entries = await scanLocalResources(firstPacks, kind);
+    expect(entries.map((entry) => entry.name), ['local.zip', 'Unpacked']);
+    expect(entries.map((entry) => entry.description), ['Test', 'Local folder']);
+
+    final next = await File(
+      p.join(temporary.path, 'next.zip'),
+    ).writeAsBytes(bytes);
+    await expectLater(
+      importLocalResources(target, kind, [
+        next.path,
+        source.path,
+      ], world: first),
+      throwsStateError,
+    );
+    expect(await File(p.join(firstPacks, 'next.zip')).exists(), isFalse);
+
+    final trash = await trashLocalResource(
+      target,
+      kind,
+      'local.zip',
+      world: first,
+    );
+    expect(await File(p.join(trash, 'local.zip')).readAsBytes(), bytes);
+    expect(await File(p.join(secondPacks, 'local.zip')).readAsBytes(), bytes);
+    expect(
+      (await scanLocalResources(firstPacks, kind)).single.name,
+      'Unpacked',
     );
   });
   test(

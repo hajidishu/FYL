@@ -17,6 +17,7 @@ Future<void> publishFiles(
   List<(String, String)> copies,
   CancellationToken token, {
   List<String> removals = const [],
+  bool replaceExisting = true,
   void Function(int, int)? onProgress,
   Future<void> Function()? finalize,
 }) async {
@@ -76,6 +77,11 @@ Future<void> publishFiles(
         change.target,
         followLinks: false,
       );
+      if (change.source != null &&
+          !replaceExisting &&
+          targetType != FileSystemEntityType.notFound) {
+        throw StateError('已存在：${p.basename(change.target)}');
+      }
       if (targetType != FileSystemEntityType.notFound &&
           targetType != FileSystemEntityType.file) {
         throw FormatException('事务目标不是普通文件：${change.target}');
@@ -109,6 +115,11 @@ Future<void> publishFiles(
         change.target,
         followLinks: false,
       );
+      if (change.source != null &&
+          !replaceExisting &&
+          targetType != FileSystemEntityType.notFound) {
+        throw StateError('已存在：${p.basename(change.target)}');
+      }
       if (targetType == FileSystemEntityType.file) {
         final backup = _sibling(change.target, 'backup', id, i);
         if (await FileSystemEntity.type(backup, followLinks: false) !=

@@ -1262,5 +1262,18 @@
   "已关闭局域网发布，请使用下方本机直连地址加入": "Les annonces LAN sont désactivées. Utilisez l’adresse locale directe ci-dessous",
   "本机直连地址": "Adresse locale directe",
   "清除手动端口": "Effacer le port manuel",
-  "联机组件版本过旧，请重新构建或更新完整启动器": "Le composant réseau est obsolète. Recompilez ou mettez à jour le lanceur complet"
+  "联机组件版本过旧，请重新构建或更新完整启动器": "Le composant réseau est obsolète. Recompilez ou mettez à jour le lanceur complet",
+  "资源管理": "Gestion des ressources",
+  "搜索资源文件名或描述": "Rechercher par nom de fichier ou description",
+  "暂无本地资源": "Aucune ressource locale",
+  "没有匹配的资源": "Aucune ressource correspondante",
+  "安装本地资源": "Installer des ressources locales",
+  "本地资源已安装": "Ressources locales installées",
+  "移除本地资源": "Retirer la ressource locale",
+  "资源已移至 {p0}": "Ressource déplacée vers {p0}",
+  "文件会移至版本文件夹的 .fyl/resource-trash，可手动恢复。": "La ressource peut être restaurée manuellement depuis .fyl/resource-trash dans le dossier de l’instance.",
+  "此存档已不存在，请刷新列表。": "Ce monde n’existe plus. Actualisez la liste.",
+  "资源目录无效。": "Dossier de ressources non valide.",
+  "资源文件位置已变化，请刷新列表。": "L’emplacement de la ressource a changé. Actualisez la liste.",
+  "请选择名称不同的 ZIP 文件。": "Sélectionnez des fichiers ZIP de noms différents."
 }

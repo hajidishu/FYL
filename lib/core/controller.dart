@@ -21,6 +21,7 @@ import 'content_installer.dart';
 import 'community_models.dart';
 import 'instance_tools.dart';
 import 'local_mods.dart';
+import 'local_resources.dart';
 import 'mod_updates.dart';
 import 'community_catalog.dart';
 import 'pack_import.dart' show ensurePackParents;
@@ -1068,6 +1069,47 @@ class LauncherController extends ChangeNotifier {
     notifyListeners();
     try {
       await importLocalMods(instance, paths, replace: replace);
+    } finally {
+      instanceOperation = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> addLocalResources(
+    String id,
+    ContentKind kind,
+    List<String> paths, {
+    String? world,
+  }) async {
+    final instance = editableInstance(id);
+    instanceOperation = '安装本地资源';
+    notifyListeners();
+    try {
+      await importLocalResources(instance, kind, paths, world: world);
+      notice = '本地资源已安装';
+    } finally {
+      instanceOperation = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeLocalResource(
+    String id,
+    ContentKind kind,
+    String name, {
+    String? world,
+  }) async {
+    final instance = editableInstance(id);
+    instanceOperation = '移除本地资源';
+    notifyListeners();
+    try {
+      final location = await trashLocalResource(
+        instance,
+        kind,
+        name,
+        world: world,
+      );
+      notice = '资源已移至 $location';
     } finally {
       instanceOperation = null;
       notifyListeners();

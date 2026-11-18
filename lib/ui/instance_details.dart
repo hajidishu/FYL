@@ -19,6 +19,7 @@ import 'community_page.dart';
 import 'instance_icon.dart';
 import 'instance_java_dialog.dart';
 import 'instance_mods.dart';
+import 'instance_resources.dart';
 import 'theme.dart';
 import 'memory_preview.dart';
 import 'game_process_priority_setting.dart';
@@ -566,12 +567,13 @@ class _InstanceDetailsPageState extends State<InstanceDetailsPage> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final (index, label) in [
-                '概览',
-                '启动设置',
-                'Mod 管理',
-                '导出',
-              ].indexed)
+              for (final (index, label) in const [
+                (0, '概览'),
+                (1, '启动设置'),
+                (2, 'Mod 管理'),
+                (4, '资源管理'),
+                (3, '导出'),
+              ])
                 AppButton(
                   label,
                   key: ValueKey('instance-tab-$index'),
@@ -626,23 +628,28 @@ class _InstanceDetailsPageState extends State<InstanceDetailsPage> {
             ),
           const SizedBox(height: 14),
           Expanded(
-            child: tab == 2
-                ? _mods()
-                : AppScrollView(
-                    key: ValueKey('instance-scroll-$tab'),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (tab == 0)
-                          ...overview()
-                        else if (tab == 1)
-                          ...settings()
-                        else
-                          ...export(),
-                        const SizedBox(height: 26),
-                      ],
-                    ),
-                  ),
+            child: switch (tab) {
+              2 => _mods(),
+              4 => InstanceResources(
+                controller: widget.controller,
+                instance: i,
+              ),
+              _ => AppScrollView(
+                key: ValueKey('instance-scroll-$tab'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (tab == 0)
+                      ...overview()
+                    else if (tab == 1)
+                      ...settings()
+                    else
+                      ...export(),
+                    const SizedBox(height: 26),
+                  ],
+                ),
+              ),
+            },
           ),
         ],
       ),
