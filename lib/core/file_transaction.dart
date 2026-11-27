@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import 'models.dart';
 import 'network.dart';
 
 /// Publishes a set of files as one recoverable filesystem transaction.
@@ -44,8 +43,7 @@ Future<void> publishFiles(
         !p.isWithin(normalizedRoot, absolute)) {
       throw FormatException('事务目标超出根目录：$path');
     }
-    final relative = p.relative(absolute, from: normalizedRoot);
-    return safeJoin(normalizedRoot, relative);
+    return absolute;
   }
 
   for (final (sourcePath, targetPath) in copies) {

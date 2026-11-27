@@ -24,6 +24,7 @@ typedef _Resources = ({
   String? world,
   String? directory,
   List<LocalResource> entries,
+  Object? loadError,
 });
 
 class InstanceResources extends StatefulWidget {
@@ -56,25 +57,24 @@ class _InstanceResourcesState extends State<InstanceResources> {
         ? (await dataPackWorlds(instance)).map((world) => world.path).toList()
         : <String>[];
     final world = worlds.contains(requested) ? requested : worlds.firstOrNull;
-    if (type == ContentKind.datapack && world == null) {
-      return (
-        worlds: worlds,
-        world: null,
-        directory: null,
-        entries: const <LocalResource>[],
-      );
+    String? directory;
+    var entries = const <LocalResource>[];
+    Object? loadError;
+    if (type != ContentKind.datapack || world != null) {
+      try {
+        directory = await localResourceDirectory(instance, type, world: world);
+        entries = await scanLocalResources(directory, type);
+      } catch (e) {
+        directory = null;
+        loadError = e;
+      }
     }
-    final directory = await localResourceDirectory(
-      instance,
-      type,
-      world: world,
-    );
-    final entries = await scanLocalResources(directory, type);
     return (
       worlds: worlds,
       world: world,
       directory: directory,
       entries: entries,
+      loadError: loadError,
     );
   }
 
@@ -174,6 +174,8 @@ class _InstanceResourcesState extends State<InstanceResources> {
       final loading = snapshot.connectionState != ConnectionState.done;
       final data = loading ? null : snapshot.data;
       final world = data?.world;
+      final failure =
+          error ?? (loading ? null : snapshot.error ?? data?.loadError);
       final controller = widget.controller;
       final canEdit =
           !working &&
@@ -288,11 +290,11 @@ class _InstanceResourcesState extends State<InstanceResources> {
             ],
           ),
           const SizedBox(height: 10),
-          if (error != null || snapshot.hasError)
+          if (failure != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: LSelectableText(
-                error ?? '${snapshot.error}',
+                '$failure',
                 style: TextStyle(
                   color: c.dark ? Colors.red.shade200 : Colors.red.shade800,
                   fontSize: 13,
@@ -300,7 +302,7 @@ class _InstanceResourcesState extends State<InstanceResources> {
               ),
             ),
           if (working || loading) const LinearProgressIndicator(minHeight: 3),
-          if (!loading && data != null)
+          if (data != null && data.loadError == null)
             Expanded(
               child: entries.isEmpty
                   ? Center(

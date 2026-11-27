@@ -51,14 +51,16 @@ Future<String> localResourceDirectory(
   final directory = p.normalize(
     p.absolute(resourceDirectory(instance, kind, world: world)),
   );
-  final target = safeJoin(root, p.relative(directory, from: root));
-  await ensurePackParents(root, target, createParents: false);
-  final type = await FileSystemEntity.type(target, followLinks: false);
+  if (!p.isWithin(root, directory)) {
+    throw const FormatException('资源目录无效。');
+  }
+  await ensurePackParents(root, directory, createParents: false);
+  final type = await FileSystemEntity.type(directory, followLinks: false);
   if (type != FileSystemEntityType.directory &&
       type != FileSystemEntityType.notFound) {
     throw const FormatException('资源目录无效。');
   }
-  return target;
+  return directory;
 }
 
 Future<List<LocalResource>> scanLocalResources(
@@ -71,11 +73,13 @@ Future<List<LocalResource>> scanLocalResources(
   for (final entry in folder.listSync(followLinks: false)) {
     final name = p.basename(entry.path);
     if (entry is File && name.toLowerCase().endsWith('.zip')) {
+      final stat = entry.statSync();
+      if (stat.type != FileSystemEntityType.file) continue;
       result.add(
         LocalResource(
           name,
           description: _readDescription(entry, kind),
-          bytes: entry.lengthSync(),
+          bytes: stat.size,
         ),
       );
     } else if (entry is Directory && _isPackFolder(entry.path, kind)) {
@@ -193,10 +197,10 @@ Future<String> trashLocalResource(
   String? world,
 }) async {
   final directory = await localResourceDirectory(instance, kind, world: world);
-  if (name != p.basename(name) || name.contains(r'\')) {
+  final source = p.normalize(p.join(directory, name));
+  if (name != p.basename(name) || !p.equals(p.dirname(source), directory)) {
     throw const FormatException('资源文件位置已变化，请刷新列表。');
   }
-  final source = safeJoin(directory, name);
   final type = await FileSystemEntity.type(source, followLinks: false);
   final FileSystemEntity resource;
   if (type == FileSystemEntityType.file &&
@@ -214,6 +218,6 @@ Future<String> trashLocalResource(
   final root = p.normalize(p.absolute(instance.root));
   await ensurePackParents(root, p.join(trash, 'placeholder'));
   final destination = await Directory(trash).createTemp('pack-');
-  await resource.rename(safeJoin(destination.path, name));
+  await resource.rename(p.join(destination.path, name));
   return destination.path;
 }

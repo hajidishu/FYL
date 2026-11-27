@@ -258,6 +258,32 @@ void main() {
     );
   });
   test(
+    'local data pack imports preserve a literal backslash in a world name',
+    () async {
+      final world = p.join(target.gameDirectory, 'saves', r'My\World');
+      final marker = File(p.join(world, 'level.dat'));
+      await marker.parent.create(recursive: true);
+      await marker.writeAsString('world');
+      final source = await File(
+        p.join(temporary.path, 'local.zip'),
+      ).writeAsBytes(bytes);
+
+      await importLocalResources(target, ContentKind.datapack, [
+        source.path,
+      ], world: world);
+
+      expect(
+        await File(p.join(world, 'datapacks', 'local.zip')).exists(),
+        isTrue,
+      );
+      expect(
+        await Directory(p.join(target.gameDirectory, 'saves', 'My')).exists(),
+        isFalse,
+      );
+    },
+    skip: Platform.isWindows,
+  );
+  test(
     'new resource categories use distinct provider filters and datapack file types',
     () async {
       final settings = LauncherSettings(

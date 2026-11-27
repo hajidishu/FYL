@@ -58,6 +58,63 @@ void main() {
     of: find.byKey(ValueKey('instance-field-$key')),
     matching: find.byType(EditableText),
   );
+  testWidgets('a broken data pack directory does not block other worlds', (
+    tester,
+  ) async {
+    final saves = p.join(controller.instances.first.gameDirectory, 'saves');
+    await tester.runAsync(() async {
+      for (final name in ['Broken World', 'Valid World']) {
+        final marker = File(p.join(saves, name, 'level.dat'));
+        await marker.parent.create(recursive: true);
+        await marker.writeAsString('world');
+      }
+      await File(p.join(saves, 'Broken World', 'datapacks')).writeAsString('');
+      final valid = File(
+        p.join(saves, 'Valid World', 'datapacks', 'example.zip'),
+      );
+      await valid.parent.create();
+      await valid.writeAsBytes(
+        ZipEncoder().encode(
+          Archive()..addFile(
+            ArchiveFile.string(
+              'pack.mcmeta',
+              '{"pack":{"description":"Example pack"}}',
+            ),
+          ),
+        ),
+      );
+    });
+
+    Future<void> waitFor(Finder finder) async {
+      for (var i = 0; i < 50 && finder.evaluate().isEmpty; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(finder, findsOneWidget);
+    }
+
+    await tester.pumpWidget(
+      LauncherApp(controller: controller, nativeWindow: false),
+    );
+    await tester.tap(find.byKey(const ValueKey('navigation-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('instance-settings-first')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('instance-tab-4')));
+    await tester.pump();
+    await tester.tap(find.text('数据包'));
+    await tester.pump();
+    await waitFor(find.textContaining('资源目录无效。'));
+    await tester.tap(find.text('Broken World'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Valid World'));
+    await tester.pump();
+    await waitFor(find.text('example.zip'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   for (final size in [const Size(800, 600), const Size(1180, 780)]) {
     testWidgets(
       'instance overview/settings/mods/export fit $size and preserve per-instance choices',
