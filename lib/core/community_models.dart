@@ -182,7 +182,7 @@ String contentFileName(String value) {
   return name;
 }
 
-enum ContentTaskState { running, waiting, completed, cancelled, failed }
+enum ContentTaskState { running, paused, waiting, completed, cancelled, failed }
 
 class ContentTask {
   final String id, title;
@@ -197,6 +197,7 @@ class ContentTask {
   ContentProject? updateProject;
   ContentVersion? updateRelease;
   bool canRetry = true;
+  double? transferProgress;
   int done = 0, total = 0, cachedBytes = 0;
   int _bytes = 0;
   final downloadRate = DownloadRate();
@@ -215,5 +216,6 @@ class ContentTask {
   CancellationToken token = CancellationToken();
   ContentTask(this.title, this.kind, this.source, {String? id})
     : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
-  double? get progress => total == 0 ? null : done / total;
+  double? get progress =>
+      transferProgress ?? (total == 0 ? null : done / total);
 }

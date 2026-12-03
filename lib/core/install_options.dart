@@ -58,7 +58,11 @@ class InstallOptions {
         'size': optifabric!.size,
       },
   };
-  factory InstallOptions.fromJson(Map<String, dynamic> j) {
+  factory InstallOptions.fromJson(
+    Map<String, dynamic> j, {
+    String? optifinePath,
+    String? optifabricPath,
+  }) {
     final l = j['loader'] as Map<String, dynamic>?;
     final f = j['optifabric'] as Map<String, dynamic>?;
     return InstallOptions(
@@ -72,7 +76,7 @@ class InstallOptions {
             ),
       optifine: j['optifine'] == null
           ? null
-          : OptiFineVersion(j['optifine'] as String),
+          : OptiFineVersion(j['optifine'] as String, localPath: optifinePath),
       optifabric: f == null
           ? null
           : CompatibilityMod(
@@ -81,6 +85,7 @@ class InstallOptions {
               url: f['url'] as String,
               sha1: f['sha1'] as String?,
               size: f['size'] as int?,
+              localPath: optifabricPath,
             ),
     );
   }

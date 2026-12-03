@@ -137,7 +137,11 @@ class _LauncherShellState extends State<LauncherShell> with WindowListener {
       }
       if (widget.controller.installing) {
         if (!mounted ||
-            !await _confirm('任务正在进行', '关闭前会停止可取消的任务，并等待文件操作结束。', '停止任务并关闭')) {
+            !await _confirm(
+              '任务正在进行',
+              '关闭前会暂停可恢复的下载，并等待正在进行的文件操作结束。',
+              '停止任务并关闭',
+            )) {
           return;
         }
         await widget.controller.stopActiveTasks();

@@ -35,6 +35,7 @@ class ModInstaller {
       task.stage = name;
       task.completedFiles = 0;
       task.totalFiles = 0;
+      task.transferProgress = null;
       update();
     }
 
@@ -56,6 +57,10 @@ class ModInstaller {
         },
         onCachedBytes: (bytes) {
           task.cachedBytes += bytes;
+          update();
+        },
+        onFraction: (value) {
+          task.transferProgress = value;
           update();
         },
       );

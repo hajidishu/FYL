@@ -202,7 +202,17 @@ class _ContentTaskCardState extends State<ContentTaskCard> {
                           );
                         }),
                 ),
+              if (task.state == ContentTaskState.running &&
+                  widget.controller.content.canPause(task))
+                AppButton(
+                  '暂停下载',
+                  icon: FIcons.pause,
+                  secondary: true,
+                  small: true,
+                  onPressed: () => widget.controller.content.pause(task),
+                ),
               if (task.state == ContentTaskState.running ||
+                  task.state == ContentTaskState.paused ||
                   task.state == ContentTaskState.waiting)
                 AppButton(
                   '取消',
@@ -236,12 +246,13 @@ class _ContentTaskCardState extends State<ContentTaskCard> {
                 ),
               if (task.canRetry &&
                   (task.state == ContentTaskState.failed ||
-                      task.state == ContentTaskState.cancelled))
+                      task.state == ContentTaskState.cancelled ||
+                      task.state == ContentTaskState.paused))
                 AppButton(
-                  '重试',
+                  task.state == ContentTaskState.paused ? '继续下载' : '重试',
                   icon: FIcons.refreshCw,
                   small: true,
-                  onPressed: working
+                  onPressed: widget.controller.installing
                       ? null
                       : () => run(() => widget.controller.content.retry(task)),
                 ),

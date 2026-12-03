@@ -127,6 +127,19 @@ void rebaseDataPaths(Json data, String source, String destination) {
       instanceFields(task['instance']);
     }
   }
+  for (final task in data['pendingDownloads'] as List<dynamic>? ?? []) {
+    if (task is Map) {
+      fields(task, [
+        'archive',
+        'destination',
+        'gameDirectory',
+        'optifinePath',
+        'optifabricPath',
+      ]);
+      final settings = task['settings'];
+      if (settings is Map) fields(settings, ['gameRoot', 'javaPath']);
+    }
+  }
   data['dataDirectory'] = destination;
 }
 

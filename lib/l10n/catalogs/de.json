@@ -1275,5 +1275,13 @@
   "此存档已不存在，请刷新列表。": "Diese Welt existiert nicht mehr. Aktualisiere die Liste.",
   "资源目录无效。": "Ungültiger Ressourcenordner.",
   "资源文件位置已变化，请刷新列表。": "Der Speicherort der Ressource hat sich geändert. Aktualisiere die Liste.",
-  "请选择名称不同的 ZIP 文件。": "Wähle ZIP-Dateien mit unterschiedlichen Namen."
+  "请选择名称不同的 ZIP 文件。": "Wähle ZIP-Dateien mit unterschiedlichen Namen.",
+  "暂停下载": "Download pausieren",
+  "继续下载": "Download fortsetzen",
+  "已暂停": "Pausiert",
+  "下载任务记录无效。": "Ungültiger Download-Eintrag.",
+  "部分下载任务无法恢复。": "Einige Downloads konnten nicht wiederhergestellt werden.",
+  "下载范围无效": "Ungültiger Download-Bereich",
+  "整合包缓存已不存在。": "Das Modpack fehlt im Cache.",
+  "关闭前会暂停可恢复的下载，并等待正在进行的文件操作结束。": "Fortsetzbare Downloads werden pausiert und laufende Dateioperationen vor dem Schließen abgeschlossen."
 }

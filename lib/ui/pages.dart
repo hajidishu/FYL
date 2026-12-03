@@ -883,12 +883,26 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     style: TextStyle(color: c.muted, fontSize: 10),
                   ),
                   const SizedBox(height: 16),
-                  AppButton(
-                    '取消下载',
-                    icon: FIcons.x,
-                    secondary: true,
-                    small: true,
-                    onPressed: controller.cancelInstall,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (task.resumeId != null)
+                        AppButton(
+                          '暂停下载',
+                          icon: FIcons.pause,
+                          secondary: true,
+                          small: true,
+                          onPressed: () => controller.pauseInstall(task),
+                        ),
+                      AppButton(
+                        '取消下载',
+                        icon: FIcons.x,
+                        secondary: true,
+                        small: true,
+                        onPressed: controller.cancelInstall,
+                      ),
+                    ],
                   ),
                 ] else if (task.status == TaskStatus.completed) ...[
                   LText(
@@ -910,12 +924,14 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     ),
                   const SizedBox(height: 14),
                   AppButton(
-                    '重新安装',
+                    task.status == TaskStatus.paused ? '继续下载' : '重新安装',
                     icon: FIcons.refreshCw,
                     small: true,
                     secondary: true,
                     onPressed: controller.installing
                         ? null
+                        : task.resumeId != null
+                        ? () => controller.resumeInstall(task)
                         : () => controller.install(
                             task.version,
                             name: task.instanceName,

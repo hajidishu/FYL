@@ -1275,5 +1275,13 @@
   "此存档已不存在，请刷新列表。": "This world no longer exists. Refresh the list.",
   "资源目录无效。": "Invalid resource folder.",
   "资源文件位置已变化，请刷新列表。": "The resource location changed. Refresh the list.",
-  "请选择名称不同的 ZIP 文件。": "Select ZIP files with distinct names."
+  "请选择名称不同的 ZIP 文件。": "Select ZIP files with distinct names.",
+  "暂停下载": "Pause download",
+  "继续下载": "Resume download",
+  "已暂停": "Paused",
+  "下载任务记录无效。": "Invalid download task record.",
+  "部分下载任务无法恢复。": "Some download tasks could not be recovered.",
+  "下载范围无效": "Invalid download range",
+  "整合包缓存已不存在。": "The cached modpack is missing.",
+  "关闭前会暂停可恢复的下载，并等待正在进行的文件操作结束。": "Resumable downloads will pause and active file operations will finish before closing."
 }

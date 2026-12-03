@@ -414,4 +414,90 @@ void main() {
       isFalse,
     );
   });
+  for (final fallback in ['none', 'full', 'wrong range']) {
+    test(
+      'a paused file survives reopening the downloader ($fallback)',
+      () async {
+        final prefix = List.generate(8192, (i) => i % 251);
+        final bytes = [...prefix, ...List<int>.filled(4096, 42)];
+        final requests = <String?>[];
+        server.listen((request) async {
+          final range = request.headers.value(HttpHeaders.rangeHeader);
+          requests.add(range);
+          final response = request.response
+            ..bufferOutput = false
+            ..headers.set(HttpHeaders.etagHeader, '"fixture"');
+          if (requests.length == 1) {
+            response.contentLength = bytes.length;
+            response.add(prefix);
+            await response.flush();
+            return;
+          }
+          if (range != null && fallback != 'full') {
+            expect(request.headers.value('If-Range'), '"fixture"');
+            response.statusCode = HttpStatus.partialContent;
+            final start = fallback == 'wrong range' ? 0 : prefix.length;
+            response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes $start-${bytes.length - 1}/${bytes.length}',
+            );
+            response.add(bytes.sublist(start));
+          } else {
+            response.add(bytes);
+          }
+          await response.close();
+        });
+        final destination = p.join(temporary.path, 'pack.zip');
+        final cache = p.join(temporary.path, 'task-cache');
+        final item = DownloadFile(
+          '$base/pack.zip',
+          destination,
+          size: bytes.length,
+          hash: sha1.convert(bytes).toString(),
+        );
+        final token = CancellationToken(downloadDirectory: cache);
+        var firstBytes = 0;
+        await expectLater(
+          network.download(
+            item,
+            token,
+            onBytes: (count) {
+              firstBytes += count;
+              if (firstBytes == prefix.length) token.cancel(keepPartial: true);
+            },
+          ),
+          throwsA(isA<Cancelled>()),
+        );
+        network.close();
+        expect(await File(destination).exists(), isFalse);
+        final reopened = OfficialNetwork(
+          network.settings,
+          allowLocalhost: true,
+        );
+        addTearDown(reopened.close);
+        var transferred = 0, reused = 0;
+        final fractions = <double>[];
+        await reopened.download(
+          item,
+          CancellationToken(downloadDirectory: cache),
+          onBytes: (value) => transferred += value,
+          onCachedBytes: (value) => reused += value,
+          onFraction: fractions.add,
+        );
+        expect(requests, [
+          null,
+          'bytes=${prefix.length}-',
+          if (fallback == 'wrong range') null,
+        ]);
+        expect(await File(destination).readAsBytes(), bytes);
+        expect(reused, fallback == 'none' ? prefix.length : 0);
+        expect(transferred + reused, bytes.length);
+        expect(
+          fractions.first,
+          fallback == 'none' ? prefix.length / bytes.length : 0,
+        );
+        expect(await Directory(cache).list().isEmpty, isTrue);
+      },
+    );
+  }
 }

@@ -505,15 +505,23 @@ class MinecraftVersion {
       url = j['url'] as String,
       sha1 = j['sha1'] as String?,
       released = DateTime.parse(j['releaseTime'] as String);
+  Json toJson() => {
+    'id': id,
+    'type': type,
+    'url': url,
+    'sha1': sha1,
+    'releaseTime': released.toIso8601String(),
+  };
 }
 
-enum TaskStatus { running, completed, cancelled, failed }
+enum TaskStatus { running, paused, completed, cancelled, failed }
 
 class InstallTask {
   final MinecraftVersion version;
   final String instanceName;
   final LauncherSettings settings;
   final InstallOptions options;
+  final String? resumeId;
   TaskStatus status = TaskStatus.running;
   String stage = '准备安装';
   String detail = '';
@@ -533,14 +541,18 @@ class InstallTask {
   }
 
   int cachedBytes = 0;
+  double? transferProgress;
   String? error;
   InstallTask(
     this.version,
     this.instanceName,
     this.settings, {
     this.options = const InstallOptions(),
+    this.resumeId,
   });
-  double? get progress => totalFiles == 0 ? null : completedFiles / totalFiles;
+  double? get progress =>
+      transferProgress ??
+      (totalFiles == 0 ? null : completedFiles / totalFiles);
 }
 
 /// Parse an argument list without a shell; backslashes in Windows paths are preserved.

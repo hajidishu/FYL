@@ -510,6 +510,7 @@ class RepairFixtureNetwork extends OfficialNetwork {
     void Function(int, int, String)? onProgress,
     void Function(int)? onBytes,
     void Function(int)? onCachedBytes,
+    void Function(double)? onFraction,
   }) async {
     for (var i = 0; i < files.length; i++) {
       await File(files[i].path).parent.create(recursive: true);

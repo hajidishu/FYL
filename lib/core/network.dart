@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
 
 import 'build_info.dart';
 import 'models.dart';
 import 'download_source.dart';
+
+part 'resumable_download.dart';
 
 class Cancelled implements Exception {
   const Cancelled();
@@ -15,9 +18,17 @@ class Cancelled implements Exception {
 }
 
 class CancellationToken {
+  final String? downloadDirectory;
   bool cancelled = false;
+  bool keepPartial = false;
   final _callbacks = <void Function()>[];
-  void cancel() {
+  CancellationToken({this.downloadDirectory});
+  void cancel({bool keepPartial = false}) {
+    if (cancelled) {
+      if (!keepPartial) this.keepPartial = false;
+      return;
+    }
+    this.keepPartial = keepPartial;
     cancelled = true;
     for (final callback in List.of(_callbacks)) {
       callback();
@@ -164,10 +175,12 @@ class OfficialNetwork {
 
   Future<(HttpClientResponse, void Function())> _get(
     String url,
-    CancellationToken token, [
+    CancellationToken token, {
     int redirects = 0,
     bool mirrorRedirect = false,
-  ]) async {
+    _ByteRange? range,
+    bool binary = false,
+  }) async {
     token.check();
     final uri = _uri(
       sourceDownloadUri(Uri.parse(url), settings.downloadSource).toString(),
@@ -177,6 +190,16 @@ class OfficialNetwork {
     for (final header
         in (hostHeaders[uri.host] ?? const <String, String>{}).entries) {
       request.headers.set(header.key, header.value);
+    }
+    final useRange = range?.allows(uri) == true;
+    if (binary) {
+      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    }
+    if (range != null && useRange) {
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=${range.offset}-');
+      if (range.sameSource(uri) && range.etag != null) {
+        request.headers.set('If-Range', range.etag!);
+      }
     }
     request.followRedirects = false;
     void abort() => request.abort(const Cancelled());
@@ -197,11 +220,16 @@ class OfficialNetwork {
         return _get(
           uri.resolve(location).toString(),
           token,
-          redirects + 1,
-          mirrorRedirect || uri.host == bmclMirrorHost,
+          redirects: redirects + 1,
+          mirrorRedirect: mirrorRedirect || uri.host == bmclMirrorHost,
+          range: range,
+          binary: binary,
         );
       }
-      if (response.statusCode != 200) {
+      if (binary) range?.responseSource = _digest(uri.toString());
+      if (response.statusCode != 200 &&
+          !(useRange &&
+              (response.statusCode == 206 || response.statusCode == 416))) {
         await response.drain<void>().timeout(
           Duration(seconds: settings.timeoutSeconds),
         );
@@ -361,58 +389,8 @@ class OfficialNetwork {
     CancellationToken token, {
     void Function(int)? onBytes,
     void Function(int)? onCachedBytes,
-  }) async {
-    final file = File(item.path);
-    if (await item.matches(file, verify: settings.verifyDownloads)) {
-      onCachedBytes?.call(await file.length());
-      return;
-    }
-    await file.parent.create(recursive: true);
-    var urlIndex = 0;
-    final urls = [item.url, ...item.alternativeUrls];
-    await _retry(
-      () async {
-        final partial = File('${item.path}.part');
-        IOSink? sink;
-        void Function()? release;
-        try {
-          final responseInfo = await _get(
-            urls[urlIndex++ % urls.length],
-            token,
-          );
-          final response = responseInfo.$1;
-          release = responseInfo.$2;
-          sink = partial.openWrite();
-          var count = 0;
-          await for (final chunk in _body(response, token)) {
-            token.check();
-            count += chunk.length;
-            sink.add(chunk);
-            onBytes?.call(chunk.length);
-            // Flush provides back-pressure while keeping large client/runtime files off the heap.
-            if (count % (1024 * 1024) < chunk.length) await sink.flush();
-          }
-          await sink.close();
-          sink = null;
-          token.check();
-          if (item.size != null && count != item.size) {
-            throw const FormatException('文件大小与官方清单不符');
-          }
-          if (!await item.matches(partial, verify: settings.verifyDownloads)) {
-            throw const FormatException('文件完整性校验失败');
-          }
-          if (await file.exists()) await file.delete();
-          await partial.rename(file.path);
-        } finally {
-          release?.call();
-          await sink?.close();
-          if (await partial.exists()) await partial.delete();
-        }
-      },
-      token,
-      minimumRetries: urls.length - 1,
-    );
-  }
+    void Function(double)? onFraction,
+  }) => _downloadResumable(item, token, onBytes, onCachedBytes, onFraction);
 
   Future<void> downloadAll(
     List<DownloadFile> input,
@@ -420,10 +398,20 @@ class OfficialNetwork {
     void Function(int completed, int total, String path)? onProgress,
     void Function(int)? onBytes,
     void Function(int)? onCachedBytes,
+    void Function(double)? onFraction,
   }) async {
     final files = {for (final file in input) file.path: file}.values.toList();
     var cursor = 0;
     var completed = 0;
+    final active = <String, double>{};
+    void reportFraction() {
+      if (files.isNotEmpty && onFraction != null) {
+        onFraction(
+          (completed + active.values.fold(0.0, (a, b) => a + b)) / files.length,
+        );
+      }
+    }
+
     Object? failure;
     StackTrace? failureStack;
     Future<void> worker() async {
@@ -436,8 +424,16 @@ class OfficialNetwork {
             token,
             onBytes: onBytes,
             onCachedBytes: onCachedBytes,
+            onFraction: onFraction == null
+                ? null
+                : (value) {
+                    active[file.path] = value;
+                    reportFraction();
+                  },
           );
+          active.remove(file.path);
           onProgress?.call(++completed, files.length, file.path);
+          reportFraction();
         } catch (error, stack) {
           failure ??= error;
           failureStack ??= stack;

@@ -69,6 +69,7 @@ class QuiltNetwork extends RepairFixtureNetwork {
     void Function(int, int, String)? onProgress,
     void Function(int)? onBytes,
     void Function(int)? onCachedBytes,
+    void Function(double)? onFraction,
   }) async {
     libraries.addAll(files);
     await super.downloadAll(

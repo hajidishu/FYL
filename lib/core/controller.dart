@@ -12,6 +12,7 @@ import 'version_logs.dart';
 import 'crash_report.dart';
 import 'models.dart';
 import 'network.dart';
+import 'download_tasks.dart';
 import 'accounts.dart';
 import 'account_store.dart';
 import 'microsoft_auth.dart';
@@ -97,6 +98,7 @@ class LauncherController extends ChangeNotifier {
     versionInUse: (directory) =>
         instances.any((i) => p.equals(i.versionDirectory, directory)),
     onChanged: _throttledNotify,
+    onResumeChanged: () => _save(),
     onPreparedPackUpdate: (task) async {
       await validatePreparedPackUpdate(task, instances, supportDirectory);
       await _save();
@@ -235,6 +237,7 @@ class LauncherController extends ChangeNotifier {
     var loadCurseForgeKey = false;
     var saveAfterLoad = false;
     var preparedUpdates = <dynamic>[];
+    var pendingDownloads = <dynamic>[];
     await Directory(supportDirectory).create(recursive: true);
     if (launcherMultiplayerEnabled) await multiplayer.loadSettings();
     if (await _config.exists() || await File('${_config.path}.bak').exists()) {
@@ -270,6 +273,7 @@ class LauncherController extends ChangeNotifier {
         }
         selectedId = data['selectedId'] as String?;
         preparedUpdates = data['preparedPackUpdates'] as List<dynamic>? ?? [];
+        pendingDownloads = data['pendingDownloads'] as List<dynamic>? ?? [];
         for (final raw in data['accounts'] as List<dynamic>? ?? []) {
           try {
             accounts.add(LauncherAccount.fromJson(raw as Json));
@@ -332,6 +336,44 @@ class LauncherController extends ChangeNotifier {
         errorMessage = '无法恢复整合包升级，请保留数据并重新启动：$error';
       }
     }
+    for (final raw in pendingDownloads) {
+      try {
+        final row = raw as Json;
+        if (row['type'] == 'game') {
+          final id = row['id'] as String;
+          final name = row['name'] as String;
+          if (!validDownloadTaskId(id) ||
+              validateVersionName(name) != null ||
+              tasks.any((task) => task.resumeId == id)) {
+            throw const FormatException('下载任务记录无效。');
+          }
+          final saved = LauncherSettings.fromJson(
+            row['settings'] as Json,
+            settings.gameRoot,
+          );
+          final options = InstallOptions.fromJson(
+            row['options'] as Json,
+            optifinePath: row['optifinePath'] as String?,
+            optifabricPath: row['optifabricPath'] as String?,
+          );
+          tasks.add(
+            InstallTask(
+                MinecraftVersion.fromJson(row['version'] as Json),
+                name,
+                saved,
+                options: options,
+                resumeId: id,
+              )
+              ..status = TaskStatus.paused
+              ..stage = '已暂停',
+          );
+        } else {
+          content.restoreDownload(row, instances);
+        }
+      } catch (_) {
+        errorMessage = '部分下载任务无法恢复。';
+      }
+    }
     if (saveAfterLoad) await _save();
     final updateResult = File(
       p.join(supportDirectory, 'launcher-update-result.json'),
@@ -351,7 +393,10 @@ class LauncherController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _save({ContentTask? completedPackUpdate}) {
+  Future<void> _save({
+    ContentTask? completedPackUpdate,
+    InstallTask? completedInstall,
+  }) {
     final data = <String, dynamic>{
       'schemaVersion': 2,
       'dataDirectory': supportDirectory,
@@ -362,6 +407,24 @@ class LauncherController extends ChangeNotifier {
           if (task.preparedInstance != null &&
               !identical(task, completedPackUpdate))
             preparedPackUpdateJson(task),
+      ],
+      'pendingDownloads': [
+        for (final task in tasks)
+          if (task.resumeId != null &&
+              !identical(task, completedInstall) &&
+              task.status != TaskStatus.completed &&
+              task.status != TaskStatus.cancelled)
+            {
+              'type': 'game',
+              'id': task.resumeId,
+              'name': task.instanceName,
+              'version': task.version.toJson(),
+              'settings': downloadSettingsJson(task.settings),
+              'options': task.options.toJson(),
+              'optifinePath': task.options.optifine?.localPath,
+              'optifabricPath': task.options.optifabric?.localPath,
+            },
+        ...content.pendingDownloads,
       ],
       'selectedId': selectedId,
       'accounts': accounts.map((account) => account.toJson()).toList(),
@@ -1356,12 +1419,61 @@ class LauncherController extends ChangeNotifier {
       name?.trim().isNotEmpty == true ? name!.trim() : version.id,
       settings.copy(),
       options: options,
+      resumeId: DateTime.now().microsecondsSinceEpoch.toString(),
     );
     tasks.insert(0, task);
-    final token = CancellationToken();
+    await _runInstall(task, fresh: true);
+  }
+
+  Future<void> resumeInstall(InstallTask task) async {
+    if (installing ||
+        !tasks.contains(task) ||
+        task.resumeId == null ||
+        task.status == TaskStatus.completed) {
+      return;
+    }
+    await _runInstall(task);
+  }
+
+  Future<void> _runInstall(InstallTask task, {bool fresh = false}) async {
+    final id = task.resumeId!;
+    final token = CancellationToken(
+      downloadDirectory: downloadTaskDirectory(supportDirectory, id),
+    );
     _installToken = token;
+    task.status = TaskStatus.running;
+    task.stage = '准备安装';
+    task.error = null;
+    task.transferProgress = null;
+    task.completedFiles = task.totalFiles = task.downloadedBytes =
+        task.cachedBytes = 0;
+    task.downloadRate.reset();
     notifyListeners();
     try {
+      final snapshot = task.settings;
+      final settingsError = snapshot.validate();
+      if (settingsError != null) throw StateError(settingsError);
+      assertGameDirectoryAvailable(
+        snapshot.isolateVersions ? null : snapshot.gameRoot,
+      );
+      final target = safeJoin(
+        p.join(snapshot.gameRoot, 'versions'),
+        task.instanceName,
+      );
+      if (instances.any(
+        (instance) => p.equals(instance.versionDirectory, target),
+      )) {
+        throw StateError('版本名称“${task.instanceName}”已存在，请使用其他名称。');
+      }
+      await _save();
+      if (!fresh) {
+        await retainInterruptedVersion(
+          snapshot.gameRoot,
+          task.instanceName,
+          id,
+        );
+      }
+      await prepareDownloadTaskDirectory(supportDirectory, id);
       final instance = await runInstallerWorker(
         platform,
         task,
@@ -1378,27 +1490,59 @@ class LauncherController extends ChangeNotifier {
           _throttledNotify();
         },
       );
+      final previous = selectedId;
       instances.insert(0, instance);
       selectedId = instance.id;
       try {
-        await _save();
+        await _save(completedInstall: task);
       } catch (_) {
         instances.remove(instance);
+        selectedId = previous;
         rethrow;
       }
       task.status = TaskStatus.completed;
       task.stage = '安装完成';
       task.completedFiles = task.totalFiles;
-      notice = '${version.id} 安装完成，可以开始游戏了';
+      notice = '${task.version.id} 安装完成，可以开始游戏了';
+      await _clearDownload(id);
     } on Cancelled {
-      task.status = TaskStatus.cancelled;
-      task.stage = '已取消';
+      task.status = token.keepPartial
+          ? TaskStatus.paused
+          : TaskStatus.cancelled;
+      task.stage = token.keepPartial ? '已暂停' : '已取消';
+      if (!token.keepPartial) {
+        await _discardDownload(id);
+      }
     } catch (e) {
       task.status = TaskStatus.failed;
       task.error = '$e';
       task.stage = '安装失败';
     } finally {
       _installToken = null;
+      notifyListeners();
+    }
+  }
+
+  void pauseInstall(InstallTask task) {
+    if (task.status == TaskStatus.running && task.resumeId != null) {
+      _installToken?.cancel(keepPartial: true);
+    }
+  }
+
+  Future<void> _clearDownload(String id) async {
+    try {
+      await deleteDownloadTaskDirectory(supportDirectory, id);
+    } catch (_) {
+      // A temporary cache that cannot be removed does not undo installation.
+    }
+  }
+
+  Future<void> _discardDownload(String id) async {
+    try {
+      await _save();
+      await _clearDownload(id);
+    } catch (e) {
+      errorMessage = '$e';
       notifyListeners();
     }
   }
@@ -1413,6 +1557,7 @@ class LauncherController extends ChangeNotifier {
   bool dismissInstallTask(InstallTask task) {
     if (task.status == TaskStatus.running || !tasks.remove(task)) return false;
     if (identical(repairTask, task)) repairTask = null;
+    if (task.resumeId != null) unawaited(_discardDownload(task.resumeId!));
     notifyListeners();
     return true;
   }
@@ -1442,11 +1587,20 @@ class LauncherController extends ChangeNotifier {
   Future<void> stopActiveTasks() async {
     launcherUpdater.cancel();
     if (_packRecoveryRequired && _instanceToken == null) return;
-    cancelInstall();
+    _installToken?.cancel(
+      keepPartial: tasks.any(
+        (task) => task.status == TaskStatus.running && task.resumeId != null,
+      ),
+    );
+    _instanceToken?.cancel();
     for (final task in content.tasks) {
       if (task.state == ContentTaskState.running ||
           task.state == ContentTaskState.waiting) {
-        content.cancel(task);
+        if (content.canPause(task)) {
+          content.pause(task);
+        } else if (task.state == ContentTaskState.running) {
+          await content.cancel(task);
+        }
       }
     }
     if (!installing) return;
@@ -1844,7 +1998,11 @@ class LauncherController extends ChangeNotifier {
     _windowWaiter?.stop();
     _notifyTimer?.cancel();
     _usernameTimer?.cancel();
-    _installToken?.cancel();
+    _installToken?.cancel(
+      keepPartial: tasks.any(
+        (task) => task.status == TaskStatus.running && task.resumeId != null,
+      ),
+    );
     _instanceToken?.cancel();
     _manifestNetwork?.close();
     content.dispose();

@@ -11,25 +11,29 @@ class InstallWorkerRequest {
   final InstallTask task;
   final GameInstance? instance;
   final List<int>? optifineBridge;
+  final String? downloadDirectory;
   const InstallWorkerRequest(
     this.events,
     this.platform,
     this.task,
     this.instance,
-    this.optifineBridge,
-  );
+    this.optifineBridge, [
+    this.downloadDirectory,
+  ]);
 }
 
 class InstallerProgress {
   final String stage, detail;
   final int completedFiles, totalFiles, downloadedBytes, cachedBytes;
+  final double? transferProgress;
   InstallerProgress(InstallTask task)
     : stage = task.stage,
       detail = task.detail,
       completedFiles = task.completedFiles,
       totalFiles = task.totalFiles,
       downloadedBytes = task.downloadedBytes,
-      cachedBytes = task.cachedBytes;
+      cachedBytes = task.cachedBytes,
+      transferProgress = task.transferProgress;
 
   void apply(InstallTask task) {
     task.stage = stage;
@@ -38,6 +42,7 @@ class InstallerProgress {
     task.totalFiles = totalFiles;
     task.downloadedBytes = downloadedBytes;
     task.cachedBytes = cachedBytes;
+    task.transferProgress = transferProgress;
   }
 }
 
@@ -61,7 +66,7 @@ Future<GameInstance> runInstallerWorker(
   final result = Completer<GameInstance>();
   final exited = Completer<void>();
   SendPort? control;
-  void cancel() => control?.send(null);
+  void cancel() => control?.send(token.keepPartial);
   token.add(cancel);
   try {
     await Isolate.spawn(
@@ -72,6 +77,7 @@ Future<GameInstance> runInstallerWorker(
         task,
         instance,
         optifineBridge,
+        token.downloadDirectory,
       ),
       onError: events.sendPort,
       onExit: events.sendPort,
@@ -126,8 +132,10 @@ Future<GameInstance> runInstallerWorker(
 
 void _installVersion(InstallWorkerRequest request) async {
   final control = ReceivePort();
-  final token = CancellationToken();
-  final subscription = control.listen((_) => token.cancel());
+  final token = CancellationToken(downloadDirectory: request.downloadDirectory);
+  final subscription = control.listen(
+    (message) => token.cancel(keepPartial: message == true),
+  );
   request.events.send(control.sendPort);
   final network = OfficialNetwork(request.task.settings);
   final clock = Stopwatch()..start();

@@ -1275,5 +1275,13 @@
   "此存档已不存在，请刷新列表。": "Ce monde n’existe plus. Actualisez la liste.",
   "资源目录无效。": "Dossier de ressources non valide.",
   "资源文件位置已变化，请刷新列表。": "L’emplacement de la ressource a changé. Actualisez la liste.",
-  "请选择名称不同的 ZIP 文件。": "Sélectionnez des fichiers ZIP de noms différents."
+  "请选择名称不同的 ZIP 文件。": "Sélectionnez des fichiers ZIP de noms différents.",
+  "暂停下载": "Mettre en pause",
+  "继续下载": "Reprendre le téléchargement",
+  "已暂停": "En pause",
+  "下载任务记录无效。": "Enregistrement de téléchargement non valide.",
+  "部分下载任务无法恢复。": "Certains téléchargements n’ont pas pu être récupérés.",
+  "下载范围无效": "Plage de téléchargement non valide",
+  "整合包缓存已不存在。": "Le modpack en cache est introuvable.",
+  "关闭前会暂停可恢复的下载，并等待正在进行的文件操作结束。": "Les téléchargements reprenables seront mis en pause et les opérations sur les fichiers se termineront avant la fermeture."
 }

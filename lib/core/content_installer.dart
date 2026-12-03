@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -9,6 +10,7 @@ import 'minecraft.dart';
 import 'mod_catalog.dart';
 import 'models.dart';
 import 'network.dart';
+import 'download_tasks.dart';
 import 'pack_import.dart';
 import 'instance_tools.dart' show isGameDataPath;
 import 'file_transaction.dart';
@@ -68,6 +70,7 @@ class ContentInstaller {
   final LauncherSettings Function() settings;
   final void Function() onChanged;
   final Future<void> Function(GameInstance) onInstalled;
+  final Future<void> Function()? onResumeChanged;
   final Future<void> Function(ContentTask)? onPreparedPackUpdate;
   final bool Function() busy;
   final ContentCatalogFactory catalogFactory;
@@ -80,12 +83,16 @@ class ContentInstaller {
   final _mods = <String, _ModSession>{};
   final _missingTargets = <String, List<(ContentFile, String)>>{};
   final _archiveTransfers = <String, (int, int)>{};
+  final _resume = <String, Json>{};
+  final _restoreTargets = <String, GameInstance>{};
+  Iterable<Json> get pendingDownloads => _resume.values;
   ContentInstaller({
     required this.platform,
     required this.supportDirectory,
     required this.settings,
     required this.onChanged,
     required this.onInstalled,
+    this.onResumeChanged,
     this.onPreparedPackUpdate,
     required this.busy,
     ContentCatalogFactory? catalogFactory,
@@ -177,9 +184,19 @@ class ContentInstaller {
       destination,
       dependencies,
     );
+    _resume[task.id] = {
+      ..._record(task, project, release),
+      'type': 'resource',
+      'targetId': target.id,
+      'gameDirectory': target.gameDirectory,
+      'minecraft': target.version,
+      'destination': destination,
+      'dependencies': dependencies,
+    };
+    _resetToken(task);
     onChanged();
     onStarted?.call(task);
-    await _run(task);
+    await _run(task, persist: true);
     return task;
   }
 
@@ -250,10 +267,165 @@ class ContentInstaller {
       optional,
       registerInstance,
     );
+    if (registerInstance &&
+        p.isWithin(p.join(supportDirectory, 'cache'), plan.archive)) {
+      _resume[task.id] = {
+        ..._record(task, project, release),
+        'type': 'pack',
+        'archive': plan.archive,
+        'settings': downloadSettingsJson(snapshot),
+        'optional': optional.toList(),
+        'published': release.published.toIso8601String(),
+        'name': project.name,
+        'summary': project.summary,
+        'icon': project.icon,
+      };
+    }
+    _resetToken(task);
     onChanged();
     onStarted?.call(task);
-    await _run(task);
+    await _run(task, persist: true);
     return task;
+  }
+
+  Json _record(
+    ContentTask task,
+    ContentProject project,
+    ContentVersion release,
+  ) => {
+    'id': task.id,
+    'title': task.title,
+    'source': task.source.name,
+    'kind': task.kind.name,
+    'projectId': project.id,
+    'releaseId': release.id,
+  };
+
+  void restoreDownload(Json row, List<GameInstance> instances) {
+    final id = row['id'] as String;
+    final title = row['title'] as String;
+    final kind = ContentKind.values.byName(row['kind'] as String);
+    final source = ContentSource.values.byName(row['source'] as String);
+    if (!validDownloadTaskId(id) || tasks.any((task) => task.id == id)) {
+      throw const FormatException('下载任务记录无效。');
+    }
+    if (row['type'] == 'resource' && kind != ContentKind.modpack) {
+      final target = instances
+          .where(
+            (instance) =>
+                instance.id == row['targetId'] &&
+                instance.version == row['minecraft'] &&
+                p.equals(
+                  instance.gameDirectory,
+                  row['gameDirectory'] as String,
+                ),
+          )
+          .firstOrNull;
+      if (target == null || !p.isAbsolute(row['destination'] as String)) {
+        throw const FormatException('下载任务记录无效。');
+      }
+      _restoreTargets[id] = target;
+    } else if (row['type'] != 'pack' ||
+        kind != ContentKind.modpack ||
+        validateVersionName(title) != null ||
+        !p.isWithin(
+          p.join(supportDirectory, 'cache'),
+          row['archive'] as String,
+        )) {
+      throw const FormatException('下载任务记录无效。');
+    }
+    final task = ContentTask(title, kind, source, id: id)
+      ..state = ContentTaskState.paused
+      ..stage = '已暂停';
+    tasks.add(task);
+    _resume[id] = row;
+  }
+
+  Future<void> _restoreSession(
+    ContentTask task,
+    CommunityCatalog catalog,
+  ) async {
+    final row = _resume[task.id]!;
+    final source = task.source;
+    final projectId = row['projectId'] as String;
+    final releaseId = row['releaseId'] as String;
+    if (task.kind == ContentKind.modpack) {
+      final archive = row['archive'] as String;
+      await ensurePackParents(supportDirectory, archive, createParents: false);
+      if (await FileSystemEntity.type(archive, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw StateError('整合包缓存已不存在。');
+      }
+      final plan = await inspectModpack(archive);
+      final snapshot = LauncherSettings.fromJson(
+        row['settings'] as Json,
+        settings().gameRoot,
+      );
+      _packs[task.id] = _PackSession(
+        ContentProject(
+          source: source,
+          kind: task.kind,
+          id: projectId,
+          slug: '',
+          name: row['name'] as String,
+          summary: row['summary'] as String,
+          author: '',
+          website: '',
+          icon: row['icon'] as String?,
+        ),
+        ContentVersion(
+          source: source,
+          id: releaseId,
+          projectId: projectId,
+          name: plan.name,
+          number: plan.version,
+          published: DateTime.parse(row['published'] as String),
+          gameVersions: [plan.minecraft],
+          loaders: [],
+        ),
+        plan,
+        task.title,
+        snapshot,
+        (row['optional'] as List).cast<String>().toSet(),
+        true,
+      );
+    } else {
+      final project = await catalog.project(
+        source,
+        projectId,
+        task.kind,
+        task.token,
+      );
+      final release = await catalog.version(
+        source,
+        projectId,
+        releaseId,
+        task.token,
+      );
+      _mods[task.id] = _ModSession(
+        project,
+        release,
+        _restoreTargets[task.id]!,
+        row['destination'] as String,
+        row['dependencies'] as bool,
+      );
+    }
+  }
+
+  bool canPause(ContentTask task) => _resume.containsKey(task.id);
+
+  void _resetToken(ContentTask task) {
+    task.token = CancellationToken(
+      downloadDirectory: canPause(task)
+          ? downloadTaskDirectory(supportDirectory, task.id)
+          : null,
+    );
+  }
+
+  void pause(ContentTask task) {
+    if (task.state == ContentTaskState.running && canPause(task)) {
+      task.token.cancel(keepPartial: true);
+    }
   }
 
   Future<void> retry(ContentTask task) async {
@@ -261,27 +433,38 @@ class ContentInstaller {
     if (task.state == ContentTaskState.completed) {
       throw StateError('此任务已经完成，无需重试。');
     }
-    final mod = _mods[task.id];
-    if (mod != null) checkModTarget?.call(mod.target);
+    if (!tasks.contains(task)) return;
+    final target = _mods[task.id]?.target ?? _restoreTargets[task.id];
+    if (target != null) checkModTarget?.call(target);
     final pack = _packs[task.id];
     if (pack != null) {
       checkPackTarget?.call(
         pack.settings.gameRoot,
         pack.settings.isolateVersions,
       );
+    } else if (task.kind == ContentKind.modpack &&
+        _resume.containsKey(task.id)) {
+      final saved = LauncherSettings.fromJson(
+        _resume[task.id]!['settings'] as Json,
+        settings().gameRoot,
+      );
+      checkPackTarget?.call(saved.gameRoot, saved.isolateVersions);
     }
-    task.token = CancellationToken();
+    _resetToken(task);
     task.state = ContentTaskState.running;
     task.error = null;
     onChanged();
     await _run(task);
   }
 
-  void cancel(ContentTask task) {
+  Future<void> cancel(ContentTask task) async {
     task.token.cancel();
-    if (task.state == ContentTaskState.waiting) {
+    if (task.state == ContentTaskState.waiting ||
+        task.state == ContentTaskState.paused) {
       task.state = ContentTaskState.cancelled;
       task.stage = '已取消';
+      if (canPause(task)) task.canRetry = false;
+      await _forgetDownload(task);
     }
     onChanged();
   }
@@ -296,13 +479,14 @@ class ContentInstaller {
     _packs.remove(task.id);
     _mods.remove(task.id);
     _missingTargets.remove(task.id);
+    unawaited(_forgetDownload(task));
     onChanged();
     return true;
   }
 
   void dispose() {
     for (final task in tasks) {
-      task.token.cancel();
+      task.token.cancel(keepPartial: canPause(task));
     }
   }
 
@@ -328,21 +512,58 @@ class ContentInstaller {
     return matched;
   }
 
-  Future<void> _run(ContentTask task) async {
-    // Archive preparation and earlier attempts are already included in bytes,
-    // but only this attempt's live transfers belong in the current speed.
+  Future<void> _forgetDownload(ContentTask task) async {
+    if (_resume.remove(task.id) == null) return;
+    _restoreTargets.remove(task.id);
+    try {
+      await onResumeChanged?.call();
+      await deleteDownloadTaskDirectory(supportDirectory, task.id);
+    } catch (_) {
+      // Cache cleanup must not undo an installed version.
+    }
+  }
+
+  Future<void> _run(ContentTask task, {bool persist = false}) async {
     task.downloadRate.reset();
     final snapshot = settings();
     final catalog = catalogFactory(snapshot);
     try {
+      if (canPause(task)) {
+        await onResumeChanged?.call();
+        await prepareDownloadTaskDirectory(supportDirectory, task.id);
+        if (!persist) {
+          task.bytes = task.cachedBytes = 0;
+          if (!_mods.containsKey(task.id) && !_packs.containsKey(task.id)) {
+            await _restoreSession(task, catalog);
+          }
+          final pack = _packs[task.id];
+          if (pack != null && pack.baseInstance == null) {
+            final directory = safeJoin(
+              p.join(pack.settings.gameRoot, 'versions'),
+              pack.name,
+            );
+            if (versionInUse?.call(directory) == true) {
+              throw StateError('版本名称“${pack.name}”已存在，请使用其他名称。');
+            }
+            await retainInterruptedVersion(
+              pack.settings.gameRoot,
+              pack.name,
+              task.id,
+            );
+          }
+        }
+      }
       if (_packs.containsKey(task.id)) {
         await _pack(task, _packs[task.id]!, catalog);
       } else {
         await _mod(task, _mods[task.id]!, catalog);
       }
     } on Cancelled {
-      task.state = ContentTaskState.cancelled;
-      task.stage = '已取消';
+      task.state = task.token.keepPartial
+          ? ContentTaskState.paused
+          : ContentTaskState.cancelled;
+      task.stage = task.token.keepPartial ? '已暂停' : '已取消';
+      if (!task.token.keepPartial && canPause(task)) task.canRetry = false;
     } catch (e) {
       task.state = ContentTaskState.failed;
       task.stage = '安装失败';
@@ -354,6 +575,10 @@ class ContentInstaller {
       );
     } finally {
       catalog.close();
+      if (task.state == ContentTaskState.completed ||
+          task.state == ContentTaskState.cancelled) {
+        await _forgetDownload(task);
+      }
       onChanged();
     }
   }
@@ -363,6 +588,7 @@ class ContentInstaller {
     task.stage = stage;
     task.done = 0;
     task.total = 0;
+    task.transferProgress = null;
     onChanged();
   }
 
@@ -402,6 +628,11 @@ class ContentInstaller {
       },
       onCachedBytes: (count) {
         task.cachedBytes += count;
+        onChanged();
+      },
+      onFraction: (value) {
+        task.transferProgress =
+            (already + value * downloads.length) / task.total;
         onChanged();
       },
     );
@@ -616,6 +847,7 @@ class ContentInstaller {
       session.name,
       session.settings.copy()..autoChinese = false,
       options: options,
+      resumeId: canPause(task) ? task.id : null,
     );
     var transferredBase = 0, reusedBase = 0;
     void update() {
@@ -633,6 +865,7 @@ class ContentInstaller {
       task.detail = install.detail;
       task.done = install.completedFiles;
       task.total = install.totalFiles;
+      task.transferProgress = install.transferProgress;
       onChanged();
     }
 
@@ -817,7 +1050,25 @@ class ContentInstaller {
           onChanged();
         },
         finalize: session.registerInstance
-            ? () => onInstalled(installedInstance)
+            ? () async {
+                final resume = _resume.remove(task.id);
+                try {
+                  await onInstalled(installedInstance);
+                } catch (_) {
+                  if (resume != null) _resume[task.id] = resume;
+                  rethrow;
+                }
+                if (resume != null) {
+                  try {
+                    await deleteDownloadTaskDirectory(
+                      supportDirectory,
+                      task.id,
+                    );
+                  } catch (_) {
+                    // Installation and registration have already succeeded.
+                  }
+                }
+              }
             : () async {
                 task.preparedInstance = installedInstance;
                 try {

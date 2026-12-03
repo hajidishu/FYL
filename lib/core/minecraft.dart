@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'build_info.dart';
 import 'models.dart';
 import 'network.dart';
+import 'download_tasks.dart';
 import 'accounts.dart';
 import 'mod_installer.dart';
 import 'game_options.dart';
@@ -163,6 +164,7 @@ class MinecraftInstaller {
       task.stage = text;
       task.totalFiles = 0;
       task.completedFiles = 0;
+      task.transferProgress = null;
       update();
     }
 
@@ -184,6 +186,10 @@ class MinecraftInstaller {
         },
         onCachedBytes: (bytes) {
           task.cachedBytes += bytes;
+          update();
+        },
+        onFraction: (value) {
+          task.transferProgress = value;
           update();
         },
       );
@@ -297,6 +303,11 @@ class MinecraftInstaller {
     }
     await Directory(instance.versionDirectory).create(recursive: true);
     try {
+      if (existingInstance == null && task.resumeId != null) {
+        await File(
+          p.join(instance.versionDirectory, downloadOwnerFile),
+        ).writeAsString(task.resumeId!, flush: true);
+      }
       await Directory(instance.gameDirectory).create(recursive: true);
       await File(cachedClient).copy(instance.clientJarPath);
       token.check();
