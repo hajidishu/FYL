@@ -1310,5 +1310,18 @@
   "恢复": "Restore",
   "搜索存档名称": "Search worlds",
   "回收站": "Trash",
-  "暂无存档": "No worlds"
+  "暂无存档": "No worlds",
+  "备份": "Back up",
+  "备份管理": "Backups",
+  "备份备注": "Optional note",
+  "手动备份": "Manual backup",
+  "自动备份": "Automatic backup",
+  "暂无备份": "No backups",
+  "恢复为新存档": "Restore as a new world",
+  "覆盖原存档": "Replace original world",
+  "覆盖前将自动备份当前存档": "The current world will be backed up first",
+  "覆盖前备份": "Before replacement",
+  "删除备份": "Delete backup",
+  "磁盘空间不足": "Not enough disk space",
+  "备份校验失败": "Backup verification failed"
 }

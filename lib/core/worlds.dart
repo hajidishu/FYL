@@ -1,9 +1,15 @@
+import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 import 'models.dart';
 import 'world_metadata.dart';
+
+part 'world_backups.dart';
 
 class World {
   final String path;
@@ -229,6 +235,10 @@ Future<void> _unzip(String source, String stage) async {
         .toSet();
     if (roots.length != 1) throw const FormatException('level.dat');
     final root = roots.single;
+    final needed = archive
+        .where((e) => e.isFile && e.name.startsWith(root))
+        .fold<int>(0, (sum, e) => sum + e.size);
+    if (needed < 0 || needed > _freeBytes(stage)) throw StateError('磁盘空间不足');
     for (final entry in archive) {
       if (!entry.isFile || !entry.name.startsWith(root)) continue;
       final rel = entry.name.substring(root.length);

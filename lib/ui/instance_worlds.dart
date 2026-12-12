@@ -174,8 +174,11 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
       return;
     }
     final dest = WorldStore(target.gameDirectory);
-    await _run(() => dest.import(w.path));
+    await _copyTo(dest, w.path);
   }
+
+  Future<void> _copyTo(WorldStore dest, String path) =>
+      _run(() => dest.import(path));
 
   Future<void> _manage(World w) async {
     final s = store;
@@ -240,6 +243,122 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
         if (file != null) {
           final path = file.path;
           await _run(() => s.export(w.path, path));
+        }
+    }
+  }
+
+  WorldBackups get backups => WorldBackups(
+    store,
+    p.join(widget.controller.supportDirectory, 'backups'),
+  );
+
+  Future<void> _backup(World w) async {
+    var note = '';
+    if (await _dialog(
+              '备份',
+              AppInput(hint: '备份备注', onChanged: (v) => note = v),
+              {'ok': '备份'},
+            ) ==
+            null ||
+        !mounted) {
+      return;
+    }
+    final b = backups;
+    await _run(() => b.create(w, note));
+  }
+
+  Future<void> _history() async {
+    final b = backups;
+    final future = Isolate.run(b.list);
+    final item = await showDialog<WorldBackup>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const LText('备份管理'),
+        content: SizedBox(
+          width: 560,
+          height: 360,
+          child: FutureBuilder<List<WorldBackup>>(
+            future: future,
+            builder: (context, snap) {
+              if (snap.hasError) return SelectableText('${snap.error}');
+              if (!snap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snap.data!.isEmpty) return const Center(child: LText('暂无备份'));
+              return AppListView.builder(
+                itemCount: snap.data!.length,
+                itemBuilder: (_, i) {
+                  final a = snap.data![i];
+                  return ListTile(
+                    title: Text(a.name),
+                    subtitle: Text(
+                      [
+                        _date(a.date),
+                        formatByteSize(a.size),
+                        tr(a.automatic ? '自动备份' : '手动备份'),
+                        if (a.note.isNotEmpty) tr(a.note),
+                      ].join(' · '),
+                    ),
+                    trailing: const Icon(FIcons.chevronRight),
+                    onTap: () => Navigator.pop(ctx, a),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          AppButton(
+            '打开文件夹',
+            secondary: true,
+            onPressed: () => widget.controller.openDirectory(b.root),
+          ),
+          AppButton('关闭', onPressed: () => Navigator.pop(ctx)),
+        ],
+      ),
+    );
+    if (item == null || !mounted) return;
+    final action = await _dialog(
+      '备份管理',
+      Text('${item.name} · ${_date(item.date)}\n→ ${widget.instance.name}'),
+      {
+        'new': '恢复为新存档',
+        if (item.origin == b.origin &&
+            p.basename(item.folder) == item.folder &&
+            await Directory(p.join(store.saves, item.folder)).exists())
+          'replace': '覆盖原存档',
+        'export': '导出',
+        'remove': '删除备份',
+      },
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'new':
+        deleted = false;
+        await _run(() => b.restore(item));
+      case 'replace':
+        if (await _dialog(
+              '覆盖原存档',
+              Text('${item.folder}\n${tr("覆盖前将自动备份当前存档")}'),
+              {'ok': '覆盖原存档'},
+            ) !=
+            null) {
+          await _run(() => b.restore(item, overwrite: true));
+        }
+      case 'remove':
+        if (await _dialog('删除备份', Text('${item.name} · ${_date(item.date)}'), {
+              'ok': '删除备份',
+            }) !=
+            null) {
+          await _run(() => b.remove(item));
+        }
+      case 'export':
+        final file = await getSaveLocation(
+          suggestedName: 'world-${item.date}.zip',
+        );
+        if (file != null) {
+          final path = file.path;
+          await _run(() => b.export(item, path));
         }
     }
   }
@@ -310,6 +429,15 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
               ],
             ),
           ),
+          if (!deleted) ...[
+            AppButton(
+              '备份',
+              small: true,
+              secondary: true,
+              onPressed: busy ? null : () => _backup(w),
+            ),
+            const SizedBox(width: 6),
+          ],
           if (deleted)
             AppButton(
               '恢复',
@@ -343,6 +471,12 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
         runSpacing: 6,
         children: [
           AppButton('导入存档', small: true, onPressed: busy ? null : _pick),
+          AppButton(
+            '备份管理',
+            small: true,
+            secondary: true,
+            onPressed: busy ? null : _history,
+          ),
           AppButton(
             '打开文件夹',
             small: true,

@@ -1310,5 +1310,18 @@
   "恢复": "Wiederherstellen",
   "搜索存档名称": "Welten suchen",
   "回收站": "Papierkorb",
-  "暂无存档": "Keine Welten"
+  "暂无存档": "Keine Welten",
+  "备份": "Sichern",
+  "备份管理": "Sicherungen",
+  "备份备注": "Optionale Notiz",
+  "手动备份": "Manuelle Sicherung",
+  "自动备份": "Automatische Sicherung",
+  "暂无备份": "Keine Sicherungen",
+  "恢复为新存档": "Als neue Welt wiederherstellen",
+  "覆盖原存档": "Originalwelt ersetzen",
+  "覆盖前将自动备份当前存档": "Die aktuelle Welt wird vorher gesichert",
+  "覆盖前备份": "Vor dem Ersetzen",
+  "删除备份": "Sicherung löschen",
+  "磁盘空间不足": "Zu wenig Speicherplatz",
+  "备份校验失败": "Sicherungsprüfung fehlgeschlagen"
 }

@@ -59,6 +59,27 @@ void main() {
   });
   tearDown(() async => root.delete(recursive: true));
   test(
+    'restore verifies archive, keeps previous world and supports a new copy',
+    () async {
+      final b = WorldBackups(store, p.join(root.path, 'backups'));
+      await b.create((await store.scan()).single, 'first');
+      final backup = b.list().single;
+      expect(backup.note, 'first');
+      await store.rename(path, 'B');
+      await b.restore(backup, overwrite: true);
+      expect((await store.scan()).single.name, 'A');
+      expect((await store.scan(deleted: true)).single.name, 'B');
+      expect(b.list().length, 2);
+      await b.restore(backup);
+      expect((await store.scan()).length, 2);
+      await File(backup.zip).writeAsString('broken');
+      await expectLater(b.restore(backup, overwrite: true), throwsStateError);
+      expect((await store.scan()).length, 2);
+      await b.remove(backup);
+      expect(b.list().length, 1);
+    },
+  );
+  test(
     'NBT rename preserves unknown tags, negative seeds and UTF-16 pairs',
     () async {
       final before = gzip.decode(await level.readAsBytes());

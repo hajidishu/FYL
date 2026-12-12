@@ -1310,5 +1310,18 @@
   "恢复": "Restaurer",
   "搜索存档名称": "Rechercher un monde",
   "回收站": "Corbeille",
-  "暂无存档": "Aucun monde"
+  "暂无存档": "Aucun monde",
+  "备份": "Sauvegarder",
+  "备份管理": "Sauvegardes",
+  "备份备注": "Note facultative",
+  "手动备份": "Sauvegarde manuelle",
+  "自动备份": "Sauvegarde automatique",
+  "暂无备份": "Aucune sauvegarde",
+  "恢复为新存档": "Restaurer dans un nouveau monde",
+  "覆盖原存档": "Remplacer le monde initial",
+  "覆盖前将自动备份当前存档": "Le monde actuel sera sauvegardé au préalable",
+  "覆盖前备份": "Avant remplacement",
+  "删除备份": "Supprimer la sauvegarde",
+  "磁盘空间不足": "Espace disque insuffisant",
+  "备份校验失败": "Échec de vérification de la sauvegarde"
 }
