@@ -1138,6 +1138,26 @@ class LauncherController extends ChangeNotifier {
     }
   }
 
+  Future<void> manageWorlds(
+    GameInstance instance,
+    Future<void> Function() run,
+  ) async {
+    if (!p.equals(
+      editableInstance(instance.id).gameDirectory,
+      instance.gameDirectory,
+    )) {
+      throw StateError('此版本已不存在。');
+    }
+    instanceOperation = '存档管理';
+    notifyListeners();
+    try {
+      await run();
+    } finally {
+      instanceOperation = null;
+      notifyListeners();
+    }
+  }
+
   Future<void> addLocalResources(
     String id,
     ContentKind kind,

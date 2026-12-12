@@ -30,10 +30,12 @@ typedef _Resources = ({
 class InstanceResources extends StatefulWidget {
   final LauncherController controller;
   final GameInstance instance;
+  final String? initialWorld;
 
   const InstanceResources({
     required this.controller,
     required this.instance,
+    this.initialWorld,
     super.key,
   });
 
@@ -42,8 +44,10 @@ class InstanceResources extends StatefulWidget {
 }
 
 class _InstanceResourcesState extends State<InstanceResources> {
-  ContentKind kind = ContentKind.resourcepack;
-  String? preferredWorld;
+  late ContentKind kind = widget.initialWorld == null
+      ? ContentKind.resourcepack
+      : ContentKind.datapack;
+  late String? preferredWorld = widget.initialWorld;
   String query = '';
   bool working = false;
   String? error;

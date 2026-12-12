@@ -20,6 +20,7 @@ import 'instance_icon.dart';
 import 'instance_java_dialog.dart';
 import 'instance_mods.dart';
 import 'instance_resources.dart';
+import 'instance_worlds.dart';
 import 'theme.dart';
 import 'memory_preview.dart';
 import 'game_process_priority_setting.dart';
@@ -46,6 +47,7 @@ class _InstanceDetailsPageState extends State<InstanceDetailsPage> {
   final fields = <String, TextEditingController>{};
   final overrideDrafts = <String, String>{};
   int tab = 0, exported = 0, exportTotal = 0;
+  String? resourceWorld;
   bool dirty = false, busy = false, browseMods = false;
   bool ownMemory = false,
       ownWindow = false,
@@ -572,6 +574,7 @@ class _InstanceDetailsPageState extends State<InstanceDetailsPage> {
                 (1, '启动设置'),
                 (2, 'Mod 管理'),
                 (4, '资源管理'),
+                (5, '存档管理'),
                 (3, '导出'),
               ])
                 AppButton(
@@ -583,6 +586,7 @@ class _InstanceDetailsPageState extends State<InstanceDetailsPage> {
                       ? null
                       : () => setState(() {
                           tab = index;
+                          resourceWorld = null;
                           browseMods = false;
                         }),
                 ),
@@ -630,7 +634,17 @@ class _InstanceDetailsPageState extends State<InstanceDetailsPage> {
           Expanded(
             child: switch (tab) {
               2 => _mods(),
+              5 => InstanceWorlds(
+                key: ValueKey(i.gameDirectory),
+                controller: widget.controller,
+                instance: i,
+                onDataPacks: (path) => setState(() {
+                  resourceWorld = path;
+                  tab = 4;
+                }),
+              ),
               4 => InstanceResources(
+                initialWorld: resourceWorld,
                 controller: widget.controller,
                 instance: i,
               ),

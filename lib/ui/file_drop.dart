@@ -29,6 +29,7 @@ class FileDropRegion extends StatefulWidget {
 }
 
 class FileDropRegionState extends State<FileDropRegion> {
+  Future<void> Function(String)? importWorld;
   bool hovering = false, busy = false;
   bool get available =>
       widget.enabled &&
@@ -61,6 +62,14 @@ class FileDropRegionState extends State<FileDropRegion> {
             bookmarks.add(bookmark);
           }
         }
+      }
+      if (files.length == 1 &&
+          importWorld != null &&
+          (p.extension(files.single.path).toLowerCase() == '.zip' ||
+              files.single is DropItemDirectory ||
+              await Directory(files.single.path).exists())) {
+        await importWorld?.call(files.single.path);
+        return;
       }
       final paths = <String>[];
       for (final file in files) {
@@ -161,9 +170,9 @@ class FileDropRegionState extends State<FileDropRegion> {
                     children: [
                       Icon(FIcons.packagePlus, size: 42, color: c.accent),
                       const SizedBox(height: 16),
-                      const LText(
-                        '松开以安装 Mod 或整合包',
-                        style: TextStyle(
+                      LText(
+                        importWorld == null ? '松开以安装 Mod 或整合包' : '导入存档',
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w600,
                         ),
