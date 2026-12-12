@@ -1323,5 +1323,16 @@
   "覆盖前备份": "Vor dem Ersetzen",
   "删除备份": "Sicherung löschen",
   "磁盘空间不足": "Zu wenig Speicherplatz",
-  "备份校验失败": "Sicherungsprüfung fehlgeschlagen"
+  "备份校验失败": "Sicherungsprüfung fehlgeschlagen",
+  "备份设置": "Sicherungseinstellungen",
+  "游戏启动前": "Vor dem Spielstart",
+  "游戏正常退出后": "Nach regulärem Spielende",
+  "每天首次启动前": "Vor dem ersten Start des Tages",
+  "每个存档保留的自动备份数": "Automatische Sicherungen pro Welt",
+  "整合包升级前备份": "Vor Modpack-Updates sichern",
+  "正在备份存档": "Welten werden gesichert",
+  "自动备份失败：{p0}": "Automatische Sicherung fehlgeschlagen: {p0}",
+  "从 level.dat_old 修复": "Mit level.dat_old reparieren",
+  "修复前备份": "Vor der Reparatur",
+  "备份目录不能位于存档内": "Ordner außerhalb von saves wählen"
 }

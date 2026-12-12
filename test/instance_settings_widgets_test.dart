@@ -115,6 +115,88 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets(
+    'world manager creates a manual backup and opens policy settings',
+    (tester) async {
+      final world = File(
+        p.join(
+          controller.instances.first.gameDirectory,
+          'saves',
+          'example',
+          'level.dat',
+        ),
+      );
+      await tester.runAsync(() async {
+        await world.parent.create(recursive: true);
+        await world.writeAsBytes([10, 0, 0, 10, 0, 4, 68, 97, 116, 97, 0, 0]);
+      });
+      await tester.pumpWidget(
+        LauncherApp(controller: controller, nativeWindow: false),
+      );
+      await tester.tap(find.byKey(const ValueKey('navigation-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('instance-settings-first')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('instance-tab-5')));
+      await tester.pump();
+      for (var i = 0; i < 80 && find.text('example').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('example'), findsOneWidget);
+      await tester.tap(find.text('备份'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('备份').last);
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 80 &&
+            (controller.installing || find.text('example').evaluate().isEmpty);
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(
+        controller.worldBackups(controller.instances.first).list().length,
+        1,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('备份管理'));
+      await tester.pump();
+      Future<void> waitForText(String value) async {
+        for (
+          var i = 0;
+          i < 100 && find.textContaining(value).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(find.textContaining(value), findsWidgets);
+        await tester.pumpAndSettle();
+      }
+
+      await waitForText('手动备份');
+      await tester.tap(find.textContaining('手动备份'));
+      await tester.pump();
+      await waitForText('恢复为新存档');
+      await tester.tap(find.text('恢复为新存档'));
+      await tester.pump();
+      await waitForText('example (2)');
+      await tester.tap(find.text('备份设置'));
+      await tester.pumpAndSettle();
+      expect(find.text('自动备份'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   for (final size in [const Size(800, 600), const Size(1180, 780)]) {
     testWidgets(
       'instance overview/settings/mods/export fit $size and preserve per-instance choices',

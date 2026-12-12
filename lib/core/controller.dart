@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'minecraft.dart';
+import 'worlds.dart';
 import 'game_log.dart';
 import 'version_logs.dart';
 import 'crash_report.dart';
@@ -136,6 +137,32 @@ class LauncherController extends ChangeNotifier {
   bool loadingVersions = false;
   bool manifestFromCache = false;
   bool preparingLaunch = false;
+  BackupSettings worldBackupSettings = const BackupSettings();
+  int _exitBackups = 0;
+  WorldBackups worldBackups(GameInstance instance) => WorldBackups(
+    WorldStore(instance.gameDirectory),
+    worldBackupSettings.root(supportDirectory),
+  );
+
+  Future<void> saveBackupSettings(BackupSettings value) async {
+    final prev = worldBackupSettings;
+    final root = value.root(supportDirectory);
+    for (final i in instances) {
+      final saves = WorldStore(i.gameDirectory).saves;
+      if (p.equals(saves, root) || p.isWithin(saves, root)) {
+        throw StateError('备份目录不能位于存档内');
+      }
+    }
+    worldBackupSettings = value;
+    try {
+      await _save();
+    } catch (_) {
+      worldBackupSettings = prev;
+      rethrow;
+    }
+    notifyListeners();
+  }
+
   LaunchProgress? launchProgress;
   String? launchingInstanceName;
   int get launchSequence => _launchSequence;
@@ -197,6 +224,7 @@ class LauncherController extends ChangeNotifier {
   }
 
   bool get installing =>
+      _exitBackups > 0 ||
       _packRecoveryRequired ||
       launcherUpdater.busy ||
       instanceOperation != null ||
@@ -204,6 +232,7 @@ class LauncherController extends ChangeNotifier {
       content.tasks.any((t) => t.state == ContentTaskState.running);
   bool get running => preparingLaunch || runningGames.isNotEmpty;
   String get activityText {
+    if (_exitBackups > 0) return '正在备份存档';
     if (preparingLaunch) return launchProgress?.phase.label ?? '正在准备启动';
     if (instanceOperation != null) return '正在$instanceOperation';
     if (tasks.any((t) => t.status == TaskStatus.running)) return '正在安装游戏';
@@ -260,6 +289,7 @@ class LauncherController extends ChangeNotifier {
           rebaseDataPaths(data, savedDirectory, supportDirectory);
         }
         loadCurseForgeKey = data['hasCurseforgeApiKey'] == true;
+        worldBackupSettings = BackupSettings.fromJson(data['worldBackup']);
         settings = LauncherSettings.fromJson(
           data['settings'] as Json? ?? {},
           settings.gameRoot,
@@ -399,6 +429,7 @@ class LauncherController extends ChangeNotifier {
   }) {
     final data = <String, dynamic>{
       'schemaVersion': 2,
+      'worldBackup': worldBackupSettings.toJson(),
       'dataDirectory': supportDirectory,
       'settings': settings.toJson(),
       'instances': instances.map((i) => i.toJson()).toList(),
@@ -740,6 +771,15 @@ class LauncherController extends ChangeNotifier {
       (instance) => instance.id == original.id,
     );
     try {
+      if (worldBackupSettings.beforeUpgrade) {
+        task.stage = '正在备份存档';
+        notifyListeners();
+        await worldBackups(
+          original,
+        ).automatic(worldBackupSettings.keep, upgrade: true);
+        task.token.check();
+        task.stage = '应用整合包升级';
+      }
       await mergePackUpdate(preview, useIncoming, task.token);
       final personal = <String, dynamic>{
         'description': original.description,
@@ -1746,6 +1786,15 @@ class LauncherController extends ChangeNotifier {
       final snapshot = instance.effectiveSettings(settings);
       final session = await prepareSession();
       final command = await prepareLaunch(instance, snapshot, session);
+      final policy = worldBackupSettings;
+      if ((policy.timing == BackupTiming.before ||
+              policy.timing == BackupTiming.daily) &&
+          !isGameDirectoryInUse(instance.gameDirectory)) {
+        _launchProgress(const LaunchProgress(LaunchPhase.backup));
+        await worldBackups(
+          instance,
+        ).automatic(policy.keep, daily: policy.timing == BackupTiming.daily);
+      }
       if (command.memory != null) logs.add(command.memory!.logMessage);
       if (_disposed) throw const Cancelled();
       if (snapshot.preLaunchCommand.trim().isNotEmpty) {
@@ -1927,6 +1976,19 @@ class LauncherController extends ChangeNotifier {
             errorMessage = '保存版本日志失败：$error';
           }
           runningGames.remove(game);
+          if (exitCode == 0 &&
+              worldBackupSettings.timing == BackupTiming.after &&
+              !isGameDirectoryInUse(instance.gameDirectory)) {
+            _exitBackups++;
+            notifyListeners();
+            try {
+              await worldBackups(instance).automatic(worldBackupSettings.keep);
+            } catch (e) {
+              errorMessage = '自动备份失败：$e';
+            } finally {
+              _exitBackups--;
+            }
+          }
           notifyListeners();
         }
       }());

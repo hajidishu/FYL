@@ -107,6 +107,8 @@ void rebaseDataPaths(Json data, String source, String destination) {
   }
 
   final settings = data['settings'];
+  final backup = data['worldBackup'];
+  if (backup is Map) fields(backup, ['directory']);
   if (settings is Map) {
     fields(settings, ['gameRoot', 'javaPath', 'backgroundPath']);
   }

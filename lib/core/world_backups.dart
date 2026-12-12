@@ -1,5 +1,43 @@
 part of 'worlds.dart';
 
+enum BackupTiming { off, before, after, daily }
+
+class BackupSettings {
+  final BackupTiming timing;
+  final int keep;
+  final String directory;
+  final bool beforeUpgrade;
+  const BackupSettings({
+    this.timing = BackupTiming.off,
+    this.keep = 5,
+    this.directory = '',
+    this.beforeUpgrade = true,
+  });
+  factory BackupSettings.fromJson(Object? value) {
+    if (value is! Map) return const BackupSettings();
+    final dir = value['directory'];
+    final count = value['keep'];
+    return BackupSettings(
+      timing:
+          BackupTiming.values
+              .where((t) => t.name == value['timing'])
+              .firstOrNull ??
+          BackupTiming.off,
+      keep: count is int ? count.clamp(1, 100) : 5,
+      directory: dir is String && p.isAbsolute(dir) ? p.normalize(dir) : '',
+      beforeUpgrade: value['beforeUpgrade'] != false,
+    );
+  }
+  Json toJson() => {
+    'timing': timing.name,
+    'keep': keep,
+    'directory': directory,
+    'beforeUpgrade': beforeUpgrade,
+  };
+  String root(String support) =>
+      directory.isEmpty ? p.join(support, 'backups') : directory;
+}
+
 int _freeBytes(String path) {
   if (Platform.isWindows) {
     final free = DynamicLibrary.open('kernel32.dll')
@@ -65,6 +103,48 @@ Future<String> _hash(String file) async =>
     (await sha256.bind(File(file).openRead()).first).toString();
 
 class WorldBackups {
+  Future<void> automatic(
+    int keep, {
+    bool daily = false,
+    bool upgrade = false,
+  }) => Isolate.run(() async {
+    final worlds = await store.scan();
+    if (worlds.isEmpty) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+    final history = list();
+    for (final w in worlds) {
+      final older = history.where(
+        (b) => b.automatic && b.origin == origin && b.folder == w.folder,
+      );
+      if (daily && older.any((b) => b.date >= today)) continue;
+      await create(w, upgrade ? '整合包升级前备份' : '', automatic: true);
+      for (final old in older.skip(keep - 1)) {
+        await remove(old);
+      }
+    }
+  });
+
+  Future<void> repair(World w) async {
+    store.check(w.path);
+    final old = File(p.join(w.path, 'level.dat_old'));
+    if (!_regular(old.path)) throw const FormatException('level.dat_old');
+    await WorldMetadata.read(old);
+    await create(w, '修复前备份');
+    await _locked(w.path, () async {
+      final dest = p.join(w.path, 'level.dat');
+      if (!_missing(dest) && !_regular(dest)) throw FormatException(dest);
+      final tmp = await Directory(w.path).createTemp('.repair-');
+      try {
+        final file = await old.copy(p.join(tmp.path, 'level.dat'));
+        await WorldMetadata.read(file);
+        await file.rename(dest);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+  }
+
   final WorldStore store;
   final String root;
   WorldBackups(this.store, this.root);

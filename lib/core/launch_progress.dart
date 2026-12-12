@@ -6,6 +6,7 @@ enum LaunchPhase {
   natives('准备运行环境', .55),
   resources('准备游戏资源', .65),
   memory('配置游戏内存', .75),
+  backup('正在备份存档', .78),
   hook('执行启动前命令', .81),
   process('启动游戏进程', .88),
   window('等待游戏窗口', .94);

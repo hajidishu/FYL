@@ -59,6 +59,40 @@ void main() {
   });
   tearDown(() async => root.delete(recursive: true));
   test(
+    'daily and retention policies keep manual backups and per-world history',
+    () async {
+      final b = WorldBackups(store, p.join(root.path, 'backups'));
+      await b.create((await store.scan()).single, 'keep me');
+      await store.import(path);
+      await b.automatic(2, daily: true);
+      await b.automatic(2, daily: true);
+      expect(b.list().length, 3);
+      await b.automatic(2);
+      await b.automatic(2, upgrade: true);
+      expect(b.list().length, 5);
+      expect(b.list().where((x) => !x.automatic).single.note, 'keep me');
+      expect(b.list().where((x) => x.note == '整合包升级前备份').length, 2);
+      final policy = BackupSettings(
+        timing: BackupTiming.after,
+        directory: b.root,
+        keep: 3,
+        beforeUpgrade: false,
+      );
+      expect(
+        BackupSettings.fromJson(policy.toJson()).toJson(),
+        policy.toJson(),
+      );
+    },
+  );
+  test('repair uses valid old metadata and preserves damaged world', () async {
+    final b = WorldBackups(store, p.join(root.path, 'backups'));
+    await level.copy('${level.path}_old');
+    await level.writeAsBytes([1]);
+    await b.repair((await store.scan()).single);
+    expect((await store.scan()).single.name, 'A');
+    expect(b.list().single.automatic, false);
+  });
+  test(
     'restore verifies archive, keeps previous world and supports a new copy',
     () async {
       final b = WorldBackups(store, p.join(root.path, 'backups'));

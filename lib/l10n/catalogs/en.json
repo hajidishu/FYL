@@ -1323,5 +1323,16 @@
   "覆盖前备份": "Before replacement",
   "删除备份": "Delete backup",
   "磁盘空间不足": "Not enough disk space",
-  "备份校验失败": "Backup verification failed"
+  "备份校验失败": "Backup verification failed",
+  "备份设置": "Backup settings",
+  "游戏启动前": "Before launch",
+  "游戏正常退出后": "After normal exit",
+  "每天首次启动前": "Before the first launch each day",
+  "每个存档保留的自动备份数": "Automatic backups per world",
+  "整合包升级前备份": "Back up before modpack updates",
+  "正在备份存档": "Backing up worlds",
+  "自动备份失败：{p0}": "Automatic backup failed: {p0}",
+  "从 level.dat_old 修复": "Repair from level.dat_old",
+  "修复前备份": "Before repair",
+  "备份目录不能位于存档内": "Choose a backup folder outside saves"
 }

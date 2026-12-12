@@ -201,6 +201,7 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
       ),
       {
         'open': '打开文件夹',
+        if (data.isEmpty) 'repair': '从 level.dat_old 修复',
         if (seed != null) 'seed': '复制种子',
         'packs': '数据包',
         if (data.containsKey('Data/LevelName')) 'rename': '重命名',
@@ -211,6 +212,14 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
     );
     if (!mounted) return;
     switch (action) {
+      case 'repair':
+        final b = backups;
+        if (await _dialog('从 level.dat_old 修复', const LText('覆盖前将自动备份当前存档'), {
+              'ok': '恢复',
+            }) !=
+            null) {
+          await _run(() => b.repair(w));
+        }
       case 'open':
         await widget.controller.openDirectory(w.path);
       case 'seed':
@@ -247,10 +256,92 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
     }
   }
 
-  WorldBackups get backups => WorldBackups(
-    store,
-    p.join(widget.controller.supportDirectory, 'backups'),
-  );
+  WorldBackups get backups => widget.controller.worldBackups(widget.instance);
+
+  Future<void> _settings() async {
+    final c = widget.controller;
+    final old = c.worldBackupSettings;
+    var timing = old.timing,
+        keep = old.keep,
+        dir = old.directory,
+        upgrade = old.beforeUpgrade;
+    final ok = await _dialog(
+      '备份设置',
+      StatefulBuilder(
+        builder: (ctx, update) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const LText('自动备份'),
+            SelectBox<BackupTiming>(
+              value: timing,
+              items: const {
+                BackupTiming.off: '关闭',
+                BackupTiming.before: '游戏启动前',
+                BackupTiming.after: '游戏正常退出后',
+                BackupTiming.daily: '每天首次启动前',
+              },
+              onChanged: (v) => update(() => timing = v),
+            ),
+            const SizedBox(height: 12),
+            const LText('每个存档保留的自动备份数'),
+            SelectBox<int>(
+              value: keep,
+              items: {
+                for (final n in {1, 3, 5, 10, 20, 50, 100, keep}) n: '$n',
+              },
+              onChanged: (v) => update(() => keep = v),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const LText('整合包升级前备份'),
+              value: upgrade,
+              onChanged: (v) => update(() => upgrade = v ?? true),
+            ),
+            SelectableText(
+              dir.isEmpty ? p.join(c.supportDirectory, 'backups') : dir,
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                AppButton(
+                  '选择文件夹',
+                  small: true,
+                  onPressed: () async {
+                    final path = await getDirectoryPath();
+                    if (path != null && ctx.mounted) update(() => dir = path);
+                  },
+                ),
+                AppButton(
+                  '恢复默认目录',
+                  small: true,
+                  secondary: true,
+                  onPressed: () => update(() => dir = ''),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      {'ok': '保存'},
+    );
+    if (ok == null || !mounted) return;
+    try {
+      await c.saveBackupSettings(
+        BackupSettings(
+          timing: timing,
+          keep: keep,
+          directory: dir,
+          beforeUpgrade: upgrade,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = e is StateError ? tr(e.message) : e.toString());
+      }
+    }
+  }
 
   Future<void> _backup(World w) async {
     var note = '';
@@ -318,15 +409,21 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
       ),
     );
     if (item == null || !mounted) return;
+    await _backupActions(b, item);
+  }
+
+  Future<void> _backupActions(WorldBackups b, WorldBackup item) async {
+    final canOverwrite =
+        item.origin == b.origin &&
+        p.basename(item.folder) == item.folder &&
+        await Directory(p.join(store.saves, item.folder)).exists();
+    if (!mounted) return;
     final action = await _dialog(
       '备份管理',
       Text('${item.name} · ${_date(item.date)}\n→ ${widget.instance.name}'),
       {
         'new': '恢复为新存档',
-        if (item.origin == b.origin &&
-            p.basename(item.folder) == item.folder &&
-            await Directory(p.join(store.saves, item.folder)).exists())
-          'replace': '覆盖原存档',
+        if (canOverwrite) 'replace': '覆盖原存档',
         'export': '导出',
         'remove': '删除备份',
       },
@@ -471,6 +568,12 @@ class _InstanceWorldsState extends State<InstanceWorlds> {
         runSpacing: 6,
         children: [
           AppButton('导入存档', small: true, onPressed: busy ? null : _pick),
+          AppButton(
+            '备份设置',
+            small: true,
+            secondary: true,
+            onPressed: busy ? null : _settings,
+          ),
           AppButton(
             '备份管理',
             small: true,
